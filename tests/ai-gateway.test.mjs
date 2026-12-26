@@ -19,7 +19,7 @@ function setup({ respond, ...config } = {}) {
   let calls = 0;
   const events = [], ledger = createMemoryLedger(limits);
   const provider = createMockProvider((request, signal) => { calls++; return respond ? respond(request, signal) : {}; });
-  const gateway = createGateway({ provider, ledger, isEnabled: () => true, now: () => at, onEvent: e => events.push(e), ...config });
+  const gateway = createGateway({ authorize: () => true, provider, ledger, isEnabled: () => true, now: () => at, onEvent: e => events.push(e), ...config });
   return { ledger, events, calls: () => calls, run: (signal = new AbortController().signal, principal = 'a') => gateway(brief, signal, principal) };
 }
 const fails = (promise, code) => assert.rejects(promise, error => error.name === 'GatewayError' && error.code === code && error.message === code);
@@ -30,7 +30,7 @@ test('mock provider passes the full path for all 27 briefs and is charged actual
   assert.equal(s.ledger.totals(at).day, ACTUAL);
   assert.deepEqual(s.events, [{ provider: 'mock-template', promptVersion: 'harrier-lift-proposal-prompt/4', outcome: 'OK', reservedMicros: s.events[0].reservedMicros, chargedMicros: ACTUAL }]);
   assert.ok(s.events[0].reservedMicros > ACTUAL);
-  const gateway = createGateway({ provider: createMockProvider(), ledger: createMemoryLedger(limits), isEnabled: () => true, now: () => at });
+  const gateway = createGateway({ authorize: () => true, provider: createMockProvider(), ledger: createMemoryLedger(limits), isEnabled: () => true, now: () => at });
   for (const context of CONTEXTS) for (const goal of GOALS) for (const friction of FRICTIONS) {
     const b = { context, goal, friction, evidence: 'none' };
     assert.deepEqual(await gateway(b, new AbortController().signal, 'a'), templateProposals(b));
@@ -40,7 +40,7 @@ test('mock provider passes the full path for all 27 briefs and is charged actual
 test('a paid provider cannot be configured', () => {
   const paid = { ...createMockProvider(), kind: 'paid' };
   for (const extra of [{}, { allowPaid: true }, { force: true }]) {
-    assert.throws(() => createGateway({ provider: paid, ledger: createMemoryLedger(limits), isEnabled: () => true, ...extra }), /PAID_PROVIDER_NOT_AUTHORIZED/);
+    assert.throws(() => createGateway({ authorize: () => true, provider: paid, ledger: createMemoryLedger(limits), isEnabled: () => true, ...extra }), /PAID_PROVIDER_NOT_AUTHORIZED/);
   }
 });
 
@@ -287,13 +287,14 @@ test('quota never exceeds the limit in any 60-second span', async () => {
 
 test('service uses the gateway and maps its codes without detail', async () => {
   const body = JSON.stringify(approveBrief(previewBrief(brief), true));
-  const call = (mock, extra = {}) => createMockService({ authenticate: () => 'a', mock, ...extra })(new Request('https://mock.invalid', { method: 'POST', headers: { 'content-type': 'application/json' }, body }));
-  const gateway = (respond, config = {}) => createGateway({ provider: createMockProvider(respond), ledger: createMemoryLedger(limits), isEnabled: () => true, now: () => at, ...config });
+  const call = (mock, extra = {}) => createMockService({ authorize: () => true, authenticate: () => 'a', mock, ...extra })(new Request('https://mock.invalid', { method: 'POST', headers: { 'content-type': 'application/json' }, body }));
+  const gateway = (respond, config = {}) => createGateway({ authorize: () => true, provider: createMockProvider(respond), ledger: createMemoryLedger(limits), isEnabled: () => true, now: () => at, ...config });
   const ok = await call(gateway());
   assert.equal(ok.status, 200);
   assert.equal((await ok.json()).ideas[0].attribution.authoredBy, 'external-proposal');
   for (const [mock, status, error] of [
     [gateway(undefined, { isEnabled: () => false }), 503, 'DISABLED'],
+    [gateway(undefined, { authorize: () => false }), 403, 'FORBIDDEN'],
     [gateway(undefined, { maxCallMicros: 0 }), 429, 'BUDGET_EXCEEDED'],
     [gateway(() => { throw Error('secret'); }), 502, 'MOCK_FAILED'],
     [gateway(() => ({ status: 'refused' })), 502, 'MOCK_FAILED'],
@@ -305,4 +306,21 @@ test('service uses the gateway and maps its codes without detail', async () => {
   }
   const noStore = await call(gateway(), { quota: { take: async () => { throw Error('store down'); } } });
   assert.deepEqual([noStore.status, await noStore.json()], [503, { error: 'BUSY' }]);
+});
+
+test('provider gateway requires separate explicit capability authorization', async () => {
+ const provider=createMockProvider();
+ assert.throws(()=>createGateway({provider,ledger:createMemoryLedger(limits),isEnabled:()=>true}),/INVALID_SERVICE_CONFIG/);
+ for (const authorize of [()=>false,()=>({allow:true}),()=>{throw Error('private policy failure');}]) {
+  const s=setup({authorize});await fails(s.run(),'FORBIDDEN');assert.equal(s.calls(),0);assert.equal(s.ledger.totals(at).day,0);
+ }
+ const s=setup();await fails(s.run(new AbortController().signal,'bad principal'),'FORBIDDEN');assert.equal(s.calls(),0);
+});
+test('revocation during reservation prevents dispatch and reconciles unused budget',async()=>{
+ let calls=0,allowed=true;const seen=[],ledger=createMemoryLedger(limits);
+ const reserve=async entry=>{const id=await ledger.reserve(entry);allowed=false;return id;};
+ const g=createGateway({provider:createMockProvider(()=>{calls++;return {};}),ledger:{reserve,settle:ledger.settle},isEnabled:()=>true,
+   authorize:async(p,f)=>{seen.push([p,f]);return allowed;},now:()=>at});
+ await fails(g(brief,new AbortController().signal,'a'),'FORBIDDEN');
+ assert.deepEqual(seen,[['a','liftharrier.ai-drafts'],['a','liftharrier.ai-drafts']]);assert.equal(calls,0);assert.equal(ledger.totals(at).day,0);
 });

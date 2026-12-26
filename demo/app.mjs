@@ -36,14 +36,24 @@ function showElements(){
   select.value=kept[select.id]??'unknown';row.append(label,select);return row;
  }));
 }
+// A browser may restore native select values without a change event after Back.
+function syncRestoredBrief(){
+ const keys=elementsFor(chosen()).map(elementId);
+ const present=[...$('elementFields').querySelectorAll('select')].map(s=>s.id);
+ const differs=JSON.stringify(keys)!==JSON.stringify(present);
+ if(differs)showElements();
+ const current={...chosen(),elements:Object.fromEntries(elementsFor(chosen()).map(key=>[key,$(elementId(key)).value]))};
+ if(differs||(preview&&JSON.stringify(preview.brief)!==JSON.stringify(current)))invalidate();
+}
+addEventListener('pageshow',()=>{syncRestoredBrief();setTimeout(syncRestoredBrief,0);});
 $('brief').addEventListener('change',e=>{if(e.target.id==='approved')return;if(['context','goal','friction'].includes(e.target.id))showElements();invalidate();});
-$('preview').addEventListener('click',()=>{invalidate();try{
+$('preview').addEventListener('click',()=>{invalidate();try{syncRestoredBrief();
  const brief=chosen();
  preview=previewBrief({...brief,elements:Object.fromEntries(elementsFor(brief).map(key=>[key,$(elementId(key)).value]))});
  $('previewOutput').textContent=JSON.stringify(preview,null,2);$('approved').disabled=false;$('status').textContent='Only these synthetic choices will be used; nothing is transmitted.';
  }catch{$('status').textContent='Choose a valid synthetic brief.';}});
 $('approved').addEventListener('change',()=>{$('generate').disabled=!preview||!$('approved').checked;draft=null;hideMeasurement();$('ideas').replaceChildren();$('export').disabled=true;$('exportReview').disabled=true;});
-$('brief').addEventListener('submit',e=>{e.preventDefault();try{
+$('brief').addEventListener('submit',e=>{e.preventDefault();try{syncRestoredBrief();
  draft=localDraft(approveBrief(preview,$('approved').checked));$('ideas').replaceChildren();showMeasurement(draft.measurement);
  for(const idea of draft.ideas)$('ideas').append(ideaCard(idea));
  const n=draft.ideas.length,out=countRuledOut(draft.brief);$('status').textContent=n+(n===1?' template hypothesis':' template hypotheses')+' generated locally, ordered by estimated effort; no AI call.'+(out?' '+out+(out===1?' template was':' templates were')+' left out because of what is missing.':'');$('export').disabled=false;$('exportReview').disabled=false;

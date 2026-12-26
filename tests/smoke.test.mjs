@@ -27,3 +27,8 @@ test('preview UI preserves explicit approval and no-network CSP; result renderin
  assert.match(html,/connect-src 'none'/);assert.match(html,/id="approved" type="checkbox" disabled/);assert.match(html,/id="generate"[^>]+disabled/);
  const js=readFileSync(new URL('../demo/app.mjs',import.meta.url),'utf8');assert.match(js,/textContent/);assert.doesNotMatch(js,/innerHTML|fetch\(/);
 });
+test('the page calls itself a development preview and claims no practitioner review',()=>{
+ const html=readFileSync(new URL('../demo/index.html',import.meta.url),'utf8');
+ assert.match(html,/LiftHarrier · Development preview/);assert.match(html,/This development preview uses predefined inputs/);
+ assert.doesNotMatch(html,/local demonstration|offline demonstration|practitioner[- ](?:validated|approved|reviewed)|(?:validated|reviewed|approved) by/i);
+});

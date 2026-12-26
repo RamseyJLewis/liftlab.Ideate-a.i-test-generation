@@ -13,7 +13,7 @@ await runBrowserChecks(async b=>{
  await b.focus('#approved');await b.keyboard(' ');assert.equal(await b.disabled('#generate'),false);
  await b.click('#generate');assert.equal(await b.count('#ideas article'),3);assert.match(await b.read('#status'),/no AI call/);
  const draft=JSON.parse(await b.download('#export','liftharrier-draft.json'));assert.equal(draft.schema,'harrier-ideate-draft/6');assert.equal(draft.mode,'offline-template');assert.equal(draft.ideas.length,3);assert.equal(draft.measurement.status,'proposed-unverified');assert.match(draft.measurement.denominator,/randomized participants/);assert.equal(await b.hidden('#measurementPlan'),false);
- const packet=await b.download('#exportReview','liftharrier-review.md');assert.match(packet,/UNREVIEWED/);assert.match(packet,/Proposed measurement contract/);assert.equal((packet.match(/- \[ \]/g)||[]).length,18);
+ const packet=await b.download('#exportReview','liftharrier-review.md');assert.match(packet,/UNREVIEWED/);assert.doesNotMatch(packet,/\bundefined\b/i);assert.match(packet,/Proposed measurement contract/);assert.equal((packet.match(/- \[ \]/g)||[]).length,18);
  assert.equal(draft.ideas[0].attribution.evidence.level,'none');assert.match(await b.read('#ideas'),/Collect authorized evidence/);assert.equal((await b.read('#ideas')).match(/\(expected to (?:rise|fall)\)/g).length,3);
  await b.set('#evidence','analytics');assert.equal(await b.disabled('#approved'),true);assert.equal(await b.count('#ideas article'),0);
  await b.set('#goal','lead');assert.equal(await b.disabled('#approved'),true);assert.equal(await b.disabled('#generate'),true);assert.equal(await b.disabled('#export'),true);assert.equal(await b.disabled('#exportReview'),true);assert.equal(await b.count('#ideas article'),0);assert.equal(await b.hidden('#measurementPlan'),true);
@@ -27,5 +27,9 @@ await runBrowserChecks(async b=>{
  await b.set('#goal','engagement');await b.set('#friction','trust');assert.equal(await b.count('#elementFields select'),2);
  for(const id of ['authorship','commercial'])await b.set('#element-'+id,'absent');
  await b.click('#preview');await b.click('#approved');await b.click('#generate');assert.equal(await b.count('#ideas article'),0);assert.match(await b.read('#status'),/No template fits/);assert.equal(await b.disabled('#export'),true);
+ // Browser history may restore native select values without firing change.
+ await b.evaluate('document.querySelector("#context").value="saas";document.querySelector("#goal").value="lead";window.dispatchEvent(new PageTransitionEvent("pageshow"));');
+ assert.equal(await b.count('#elementFields select'),4);assert.equal(await b.disabled('#generate'),true);
+ await b.click('#preview');const restored=JSON.parse(await b.read('#previewOutput'));assert.equal(restored.brief.context,'saas');assert.equal(restored.brief.goal,'lead');assert.equal(await b.disabled('#approved'),false);
  console.log('Ideate: explicit approval, keyboard controls, three templates, JSON download, edit/revoke invalidation, mobile layout.');
 });

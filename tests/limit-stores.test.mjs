@@ -121,7 +121,7 @@ test('an automatic stop holds after a restart and for another gateway', async ()
   const path = newPath(), large = { principalDailyMicros: 1_000_000, dailyMicros: 1_000_000, monthlyMicros: 1_000_000 };
   const brief = { context: 'saas', goal: 'lead', friction: 'trust', evidence: 'none' };
   let calls = 0;
-  const gateway = (store, usage) => createGateway({ provider: createMockProvider(() => { calls++; return usage ? { usage } : {}; }), ledger: store.ledger, stop: store.stop, isEnabled: () => true, now: () => at });
+  const gateway = (store, usage) => createGateway({ authorize: () => true, provider: createMockProvider(() => { calls++; return usage ? { usage } : {}; }), ledger: store.ledger, stop: store.stop, isEnabled: () => true, now: () => at });
   const run = g => g(brief, new AbortController().signal, 'a');
   const first = open({ path, budget: large }), other = open({ path, budget: large });
   await run(gateway(first, { inputTokens: 700, outputTokens: 1501 }));
@@ -134,7 +134,7 @@ test('an automatic stop holds after a restart and for another gateway', async ()
 test('an unreadable stop switch blocks calls, and an unwritable one still stops this gateway', async () => {
   const brief = { context: 'saas', goal: 'lead', friction: 'trust', evidence: 'none' }, large = { principalDailyMicros: 1_000_000, dailyMicros: 1_000_000, monthlyMicros: 1_000_000 };
   let calls = 0;
-  const make = stop => createGateway({ provider: createMockProvider(() => { calls++; return { usage: { inputTokens: 700, outputTokens: 1501 } }; }), ledger: createMemoryLedger(large), stop, isEnabled: () => true, now: () => at });
+  const make = stop => createGateway({ authorize: () => true, provider: createMockProvider(() => { calls++; return { usage: { inputTokens: 700, outputTokens: 1501 } }; }), ledger: createMemoryLedger(large), stop, isEnabled: () => true, now: () => at });
   const run = g => g(brief, new AbortController().signal, 'a');
   await assert.rejects(run(make({ isTripped: () => { throw Error('disk'); }, permit: () => true, trip() {} })), { code: 'DISABLED' });
   for (const permit of [() => { throw Error('disk'); }, () => 'true', () => false, () => Promise.resolve(true)]) await assert.rejects(run(make({ isTripped: () => false, permit, trip() {} })), { code: 'DISABLED' });
@@ -248,7 +248,7 @@ test('a stop from another process between the last read and the permit prevents 
     assert.equal(other.status, 0, String(other.stderr));
     return store.stop.permit(id);
   } };
-  const g = createGateway({ provider: createMockProvider(() => { calls++; return {}; }), ledger: store.ledger, stop, isEnabled: () => true, now: () => at });
+  const g = createGateway({ authorize: () => true, provider: createMockProvider(() => { calls++; return {}; }), ledger: store.ledger, stop, isEnabled: () => true, now: () => at });
   await assert.rejects(g({ context: 'saas', goal: 'lead', friction: 'trust', evidence: 'none' }, new AbortController().signal, 'a'), { code: 'DISABLED' });
   assert.equal(lastRead, false);
   assert.equal(calls, 0);
@@ -402,7 +402,7 @@ test('a gateway that stopped itself records every reason and stays stopped after
   let saves = false;
   const ledger = { ...store.ledger, settle: async () => { throw Error('disk'); } };
   const stop = { ...store.stop, trip: reason => { if (!saves) throw Error('disk'); store.stop.trip(reason); } };
-  const make = parts => createGateway({ provider: createMockProvider(() => ({ usage: { inputTokens: 700, outputTokens: 1501 } })), isEnabled: () => true, now: () => at, ...parts });
+  const make = parts => createGateway({ authorize: () => true, provider: createMockProvider(() => ({ usage: { inputTokens: 700, outputTokens: 1501 } })), isEnabled: () => true, now: () => at, ...parts });
   const run = g => g(brief, new AbortController().signal, 'a'), g = make({ ledger, stop });
   await run(g);
   saves = true;

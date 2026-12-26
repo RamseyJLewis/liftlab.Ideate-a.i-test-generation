@@ -26,7 +26,7 @@ export type Provider = Readonly<{
   generate: (request: ModelRequest, signal: AbortSignal) => Promise<ModelResult>;
 }>;
 
-export const GATEWAY_CODES = ['DISABLED', 'BUDGET_EXCEEDED', 'TIMEOUT', 'PROVIDER_FAILED', 'PROVIDER_REFUSED', 'INVALID_OUTPUT'] as const;
+export const GATEWAY_CODES = ['DISABLED', 'FORBIDDEN', 'BUDGET_EXCEEDED', 'TIMEOUT', 'PROVIDER_FAILED', 'PROVIDER_REFUSED', 'INVALID_OUTPUT'] as const;
 export type GatewayCode = typeof GATEWAY_CODES[number];
 
 // Carries a fixed code only. Provider messages may hold secrets or content, so they are dropped.

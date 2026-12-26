@@ -1,4 +1,6 @@
 // One controlled path from a validated brief to checked proposals. Only mock providers can run.
+import { authorized } from '../access.ts';
+import type { Authorize } from '../access.ts';
 import { validateBrief, validateProposals } from '../../demo/core.mjs';
 import { costMicros } from './budget.ts';
 import type { BudgetLedger } from './budget.ts';
@@ -19,6 +21,7 @@ export type GatewayEvent = Readonly<{ provider: string; promptVersion: string; o
 export type GatewayConfig = Readonly<{
   provider: Provider;
   ledger: BudgetLedger;
+  authorize: Authorize; // Trusted product feature permission, checked again after reservation.
   // Emergency stop, read before every call. Anything except true stops new calls.
   isEnabled: () => boolean;
   // Tripped by the gateway itself. Share it so that a restart or second process stays stopped.
@@ -51,11 +54,11 @@ function parseProposals(text: unknown): unknown {
   } catch { throw new GatewayError('INVALID_OUTPUT'); }
 }
 
-export function createGateway({ provider, ledger, isEnabled, stop = createMemoryStop(), now = Date.now, elapsed = () => performance.now(), maxOutputTokens = 1500, maxCallMicros = 50_000, onEvent }: GatewayConfig) {
+export function createGateway({ provider, ledger, authorize, isEnabled, stop = createMemoryStop(), now = Date.now, elapsed = () => performance.now(), maxOutputTokens = 1500, maxCallMicros = 50_000, onEvent }: GatewayConfig) {
   // There is deliberately no option that allows a paid provider. Enabling one needs a reviewed
   // code change, founder approval and a budget.
   if (provider.kind !== 'mock') throw Error('PAID_PROVIDER_NOT_AUTHORIZED');
-  if (!/^[a-z0-9-]{1,64}$/.test(provider.id) || typeof provider.generate !== 'function' || typeof isEnabled !== 'function') throw Error('INVALID_SERVICE_CONFIG');
+  if (!/^[a-z0-9-]{1,64}$/.test(provider.id) || typeof provider.generate !== 'function' || typeof authorize !== 'function' || typeof isEnabled !== 'function') throw Error('INVALID_SERVICE_CONFIG');
   boundedInt(provider.price.inputMicrosPerMillion, 0, 1_000_000_000);
   boundedInt(provider.price.outputMicrosPerMillion, 0, 1_000_000_000);
   boundedInt(maxOutputTokens, 1, 8000); boundedInt(maxCallMicros, 0, 10_000_000);
@@ -88,6 +91,9 @@ export function createGateway({ provider, ledger, isEnabled, stop = createMemory
       save();
       const blocked = stopReason();
       if (blocked) throw new GatewayError(blocked);
+      if (!(await authorized(authorize, principal))) throw new GatewayError('FORBIDDEN');
+      const afterAccess = stopReason();
+      if (afterAccess) throw new GatewayError(afterAccess);
       if (reserved > maxCallMicros) throw new GatewayError('BUDGET_EXCEEDED');
       let reservation: string | null;
       try { reservation = await ledger.reserve({ principal, micros: reserved, at: readClock() }); } catch { throw new GatewayError('DISABLED'); }
@@ -96,7 +102,11 @@ export function createGateway({ provider, ledger, isEnabled, stop = createMemory
       // Things can change while the ledger answers, so check again right before the call. The permit
       // comes last, because it settles the order against a stop from any other process.
       // There is no await between here and the provider call.
-      let stopped = stopReason();
+      // An entitlement can be revoked while an atomic reservation is pending. Recheck before
+      // the final stop permit. A future durable adapter must order revocation and dispatch across
+      // processes; this callback alone cannot make a distributed authorization check atomic.
+      const permitted = await authorized(authorize, principal);
+      let stopped: 'DISABLED' | 'TIMEOUT' | 'FORBIDDEN' | null = stopReason() ?? (permitted ? null : 'FORBIDDEN');
       if (!stopped) try { if (stop.permit(reservation) !== true) stopped = 'DISABLED'; } catch { stopped = 'DISABLED'; }
       if (stopped) {
         // No call was made, so release the reservation. If that fails, it stays charged.

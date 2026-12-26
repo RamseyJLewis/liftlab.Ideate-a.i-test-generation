@@ -46,7 +46,6 @@ export function reviewPacket(draft){
   '**Variant:** '+md(idea.variant),
   '**Primary / secondary metric:** '+md(idea.primaryMetric)+' / '+md(idea.secondaryMetric),
   '**Effort estimate:** '+md(idea.effort),
-  '**Measurement:** '+md(idea.measurement),
   '**Rationale (assumption):** '+md(idea.rationale),
   '**Check the reason:** '+md(describeReasonCheck(idea.experiment.reasonCheck))+'. Proposed and not verified.',
   '**Source:** template '+md(idea.attribution.templateId)+'; friction selected in the brief',

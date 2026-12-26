@@ -7,7 +7,7 @@ const approved=approveBrief(previewBrief(brief),true);
 // This is ONLY the synthetic test authentication stub, not production authentication.
 const auth=request=>request.headers.get('authorization')==='fixture-a'?'a':request.headers.get('authorization')==='fixture-b'?'b':null;
 const request=(body=JSON.stringify(approved),authorization='fixture-a',extra={})=>new Request('https://mock.invalid/ideas',{method:'POST',headers:{authorization,'content-type':'application/json'},body,...extra});
-const service=(opts={})=>createMockService({authenticate:auth,...opts});
+const service=(opts={})=>createMockService({ authorize: () => true,authenticate:auth,...opts});
 const code=async(res,status,error)=>{assert.equal(res.status,status);assert.deepEqual(await res.json(),{error});assert.equal(res.headers.get('cache-control'),'no-store');};
 test('authorized mock returns only validated structured text, not evidence or live AI',async()=>{
  const result=await service()(request());assert.equal(result.status,200);const body=await result.json();
@@ -72,4 +72,21 @@ test('all 27 mock briefs align with local v3 without impersonating local mode',a
 test('mock cannot override measurement/evidence and clock failure is sanitized',async()=>{
  await code(await service({mock:b=>({ideas:templateProposals(b),measurement:{status:'verified'}})})(request()),502,'INVALID_MOCK_OUTPUT');
  await code(await service({now:()=>{throw Error('private clock failure');}})(request()),503,'BUSY');
+});
+
+test('authenticated account still needs the named capability, with no quota or mock work if refused', async () => {
+ let took = 0, calls = 0;
+ for (const authorize of [() => false, () => 'true', () => { throw Error('private store failure'); }]) {
+  const handle=service({authorize,quota:{take:async()=>{took++;return true;}},mock:b=>{calls++;return templateProposals(b);}});
+  await code(await handle(request()),403,'FORBIDDEN');
+ }
+ assert.equal(took,0);assert.equal(calls,0);
+ assert.throws(()=>createMockService({authenticate:auth}),/INVALID_SERVICE_CONFIG/);
+});
+test('revocation after quota reservation prevents mock dispatch even for a previously authorized principal', async () => {
+ let allowed=true, calls=0;const seen=[];
+ const handle=service({authorize:async(p,f)=>{seen.push([p,f]);return allowed;},
+  quota:{take:async()=>{allowed=false;return true;}}, mock:b=>{calls++;return templateProposals(b);}});
+ await code(await handle(request()),403,'FORBIDDEN');
+ assert.deepEqual(seen,[['a','liftharrier.ai-drafts'],['a','liftharrier.ai-drafts']]);assert.equal(calls,0);
 });
